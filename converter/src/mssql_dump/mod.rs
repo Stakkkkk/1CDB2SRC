@@ -978,6 +978,8 @@ mod dcs;
 mod dynamic_generation;
 pub(crate) mod extension;
 pub(crate) mod extension_types;
+pub(crate) mod unresolved_defaults;
+use unresolved_defaults::{UnresolvedDefaultProperty, UnresolvedDefaultsPolicy};
 mod fetch;
 mod form;
 mod form_body;
@@ -2954,6 +2956,7 @@ pub fn export_storage_image_to_source(
         overwrite,
         source_version,
         None,
+        false,
     )
 }
 
@@ -3035,6 +3038,57 @@ pub fn export_packed_entries_to_source(
         overwrite,
         source_version,
         foreign,
+        false,
+    )
+}
+
+/// CFE definition rows only. The caller has excluded every body entry before
+/// any decoder sees its bytes. Full exports keep their existing policy.
+pub(crate) fn export_metadata_definition_entries_to_source(
+    source_profile: &str,
+    entries: Vec<(String, Vec<u8>)>,
+    output_dir: &Path,
+    overwrite: bool,
+    source_version: InfobaseConfigSourceVersion,
+) -> Result<StorageImageSourceExportReport> {
+    export_metadata_definition_entries_to_source_with_defaults(
+        source_profile, entries, output_dir, overwrite, source_version,
+        UnresolvedDefaultsPolicy::Strict,
+    ).map(|(report, _)| report)
+}
+
+pub(crate) fn export_metadata_definition_entries_to_source_with_defaults(
+    source_profile: &str,
+    entries: Vec<(String, Vec<u8>)>,
+    output_dir: &Path,
+    overwrite: bool,
+    source_version: InfobaseConfigSourceVersion,
+    policy: UnresolvedDefaultsPolicy,
+) -> Result<(StorageImageSourceExportReport, Vec<UnresolvedDefaultProperty>)> {
+    let mut rows = Vec::with_capacity(entries.len());
+    let mut records = Vec::with_capacity(entries.len());
+    for (name, payload) in entries {
+        // Descriptor names are bare UUIDs. Suffixed bodies and service rows
+        // must never enter metadata indexing or the row decoder in this mode.
+        anyhow::ensure!(is_uuid_text(&name), "metadata-only row is not a descriptor UUID");
+        let packed_bytes = payload.len();
+        rows.push(config_row_from_binary(BinaryConfigRow {
+            file_name: name.clone(),
+            part_no: 0,
+            data_size: i64::try_from(packed_bytes)?,
+            binary: payload,
+        }));
+        records.push(DirectStorageExportRecord {
+            logical_name: name.clone(),
+            logical_key: name,
+            part_count: 1,
+            packed_bytes,
+        });
+    }
+    let physical_entries = records.len();
+    export_direct_storage_rows_to_source_with_defaults(
+        rows, records, Some(source_profile.to_owned()), physical_entries,
+        output_dir, overwrite, source_version, None, true, policy,
     )
 }
 
@@ -3047,7 +3101,26 @@ fn export_direct_storage_rows_to_source(
     overwrite: bool,
     source_version: InfobaseConfigSourceVersion,
     foreign: Option<&ForeignReferences>,
+    metadata_only: bool,
 ) -> Result<StorageImageSourceExportReport> {
+    export_direct_storage_rows_to_source_with_defaults(
+        rows, records, source_profile, physical_entries, output_dir, overwrite,
+        source_version, foreign, metadata_only, UnresolvedDefaultsPolicy::Strict,
+    ).map(|(report, _)| report)
+}
+
+fn export_direct_storage_rows_to_source_with_defaults(
+    rows: Vec<ConfigRow>,
+    records: Vec<DirectStorageExportRecord>,
+    source_profile: Option<String>,
+    physical_entries: usize,
+    output_dir: &Path,
+    overwrite: bool,
+    source_version: InfobaseConfigSourceVersion,
+    foreign: Option<&ForeignReferences>,
+    metadata_only: bool,
+    defaults_policy: UnresolvedDefaultsPolicy,
+) -> Result<(StorageImageSourceExportReport, Vec<UnresolvedDefaultProperty>)> {
     prepare_output_dir(output_dir, overwrite)?;
     // Reuses the same eligibility rule the streamed MSSQL pipeline uses
     // (`MssqlExportInventoryPlan::config_dump_info_eligible`,
@@ -3066,22 +3139,29 @@ fn export_direct_storage_rows_to_source(
         false,
         true,
     );
-    let dumped = dump_table_rows_with_options_mode(
+    let dumped = dump_table_rows_with_options_policy(
         output_dir,
         MssqlConfigurationTableRole::Current.sql_name(),
         rows,
         false,
         false,
-        true,
+        !metadata_only,
         true,
         source_version,
         RootMetadataInventoryScope::Full,
-        SourceAssetCompletenessScope::Full,
+        if metadata_only { SourceAssetCompletenessScope::Scoped } else { SourceAssetCompletenessScope::Full },
         true,
         false,
-        config_dump_info_plan.config_dump_info_eligible(),
+        !metadata_only && config_dump_info_plan.config_dump_info_eligible(),
         foreign,
+        metadata_only,
+        defaults_policy,
     )?;
+    let mut unresolved_default_properties = dumped.unresolved_default_properties;
+    unresolved_default_properties.sort_by(|a, b| {
+        (&a.owner_storage_uuid, &a.attribute_uuid, &a.property)
+            .cmp(&(&b.owner_storage_uuid, &b.attribute_uuid, &b.property))
+    });
     let successful = dumped
         .rows
         .into_iter()
@@ -3146,7 +3226,7 @@ fn export_direct_storage_rows_to_source(
 
     let files_written = count_output_files(output_dir)?;
 
-    Ok(StorageImageSourceExportReport {
+    Ok((StorageImageSourceExportReport {
         output_dir: output_dir.to_path_buf(),
         source_version: source_version.as_str().to_owned(),
         files_written,
@@ -3156,7 +3236,7 @@ fn export_direct_storage_rows_to_source(
             records.len(),
             entries,
         ),
-    })
+    }, unresolved_default_properties))
 }
 
 /// What an export left out, by storage entry: a metadata object whose XML was
@@ -3283,6 +3363,7 @@ fn dump_table_rows_eager(
 }
 
 struct DumpedTable {
+    unresolved_default_properties: Vec<UnresolvedDefaultProperty>,
     rows: Vec<MssqlDumpRowManifest>,
     failed_rows: Vec<FailedDumpRow>,
     binary_bytes: usize,
@@ -3303,6 +3384,7 @@ struct FailedDumpRow {
 }
 
 struct DumpedRow {
+    unresolved_default_properties: Vec<UnresolvedDefaultProperty>,
     manifest: MssqlDumpRowManifest,
     binary_bytes: usize,
     inflated_rows: usize,
@@ -3326,6 +3408,9 @@ struct DumpRowContext<'a> {
     inflate: bool,
     extract_module_text: bool,
     extract_metadata_xml: bool,
+    /// No form/module/asset decoder may run for a definition-only export.
+    metadata_only: bool,
+    defaults_policy: UnresolvedDefaultsPolicy,
     collect_all_source_asset_diagnostics: bool,
     refused_output_paths: &'a ReferenceOutputCollisions,
     module_text_paths: &'a BTreeMap<String, PathBuf>,
@@ -3506,6 +3591,39 @@ fn dump_table_rows_with_options_mode(
     generate_config_dump_info: bool,
     foreign: Option<&ForeignReferences>,
 ) -> Result<DumpedTable> {
+    dump_table_rows_with_options_policy(
+        output_dir, table, rows, write_binary_rows, inflate, extract_module_text,
+        extract_metadata_xml, source_version, inventory_scope, source_asset_scope,
+        continue_on_row_error, collect_all_source_asset_diagnostics,
+        generate_config_dump_info, foreign, false, UnresolvedDefaultsPolicy::Strict,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dump_table_rows_with_options_policy(
+    output_dir: &Path,
+    table: &str,
+    rows: Vec<ConfigRow>,
+    write_binary_rows: bool,
+    inflate: bool,
+    extract_module_text: bool,
+    extract_metadata_xml: bool,
+    source_version: InfobaseConfigSourceVersion,
+    inventory_scope: RootMetadataInventoryScope,
+    source_asset_scope: SourceAssetCompletenessScope,
+    continue_on_row_error: bool,
+    collect_all_source_asset_diagnostics: bool,
+    generate_config_dump_info: bool,
+    foreign: Option<&ForeignReferences>,
+    metadata_only: bool,
+    defaults_policy: UnresolvedDefaultsPolicy,
+) -> Result<DumpedTable> {
+    anyhow::ensure!(
+        !metadata_only || (!write_binary_rows && !inflate && !extract_module_text && !generate_config_dump_info),
+        "metadata-only export cannot enable payload outputs or a complete dump inventory"
+    );
+    anyhow::ensure!(metadata_only || defaults_policy == UnresolvedDefaultsPolicy::Strict,
+        "unresolved-default policy requires metadata-only export");
     let table_dir = output_dir.join(table);
     if write_binary_rows {
         fs::create_dir_all(&table_dir)
@@ -3531,8 +3649,8 @@ fn dump_table_rows_with_options_mode(
         .iter()
         .map(|row| row.file_name.clone())
         .collect::<BTreeSet<_>>();
-    let needs_standalone_refs =
-        file_names_have_standalone_content_asset(file_names_owned.iter().map(String::as_str));
+    let needs_standalone_refs = !metadata_only
+        && file_names_have_standalone_content_asset(file_names_owned.iter().map(String::as_str));
     let needs_source_layout_refs = !write_binary_rows;
     let standalone_required_refs = if needs_standalone_refs && !extract_metadata_xml {
         standalone_content_reference_uuids_from_config_rows(&rows)
@@ -3876,7 +3994,9 @@ fn dump_table_rows_with_options_mode(
     } else {
         BTreeMap::new()
     };
-    let source_assets = source_asset_paths_with_indexes(
+    let source_assets = if metadata_only {
+        BTreeMap::new()
+    } else { source_asset_paths_with_indexes(
         &rows,
         &metadata_texts,
         &command_refs,
@@ -3887,14 +4007,19 @@ fn dump_table_rows_with_options_mode(
         &form_refs,
         &template_refs,
         &subsystem_refs,
-    );
-    let source_asset_diagnostics =
-        build_form_owner_resolution_diagnostics_from_texts(&metadata_texts);
+    ) };
+    let source_asset_diagnostics = if metadata_only {
+        BTreeMap::new()
+    } else {
+        build_form_owner_resolution_diagnostics_from_texts(&metadata_texts)
+    };
     let rows_by_file_name = rows
         .iter()
         .map(|row| (row.file_name.as_str(), row))
         .collect::<BTreeMap<_, _>>();
-    let source_asset_discovery_misses = source_asset_discovery_misses(
+    let source_asset_discovery_misses = if metadata_only {
+        BTreeMap::new()
+    } else { source_asset_discovery_misses(
         &metadata_texts,
         &file_names_owned.iter().map(String::as_str).collect(),
         &rows_by_file_name,
@@ -3906,7 +4031,7 @@ fn dump_table_rows_with_options_mode(
         &subsystem_refs,
         &form_refs,
         &template_refs,
-    );
+    ) };
     let standalone_refs = if needs_standalone_refs
         && source_assets
             .values()
@@ -4039,6 +4164,8 @@ fn dump_table_rows_with_options_mode(
     let context = DumpRowContext {
         output: &output,
         model_export: None,
+        metadata_only,
+        defaults_policy,
         type_set_leaves: &type_set_leaves,
         output_dir,
         table,
@@ -4105,6 +4232,7 @@ fn dump_table_rows_with_options_mode(
     let mut source_asset_completeness = SourceAssetCompletenessReport::default();
     let mut metadata_extraction_diagnostics = BTreeMap::new();
     let mut failed_rows = Vec::new();
+    let mut unresolved_default_properties = Vec::new();
     for (row, dumped) in rows.iter().zip(dumped_rows) {
         let dumped = match dumped {
             Ok(dumped) => dumped,
@@ -4126,6 +4254,7 @@ fn dump_table_rows_with_options_mode(
         if let Some(diagnostic) = dumped.metadata_xml_diagnostic {
             metadata_extraction_diagnostics.insert(row.file_name.clone(), diagnostic);
         }
+        unresolved_default_properties.extend(dumped.unresolved_default_properties);
         manifests.push(dumped.manifest);
     }
     if let Some(extension) = extension::active() {
@@ -4324,6 +4453,7 @@ fn dump_table_rows_with_options_mode(
         RootMetadataInventoryReport::default()
     };
     Ok(DumpedTable {
+        unresolved_default_properties,
         rows: manifests,
         failed_rows,
         binary_bytes,
@@ -5510,6 +5640,7 @@ fn dump_table_rows_streamed(
     cpu_add(&mut timings, "prepare", prepare_cpu);
     if profile_indexes_only() {
         return Ok(DumpedTable {
+            unresolved_default_properties: Vec::new(),
             rows: Vec::new(),
             failed_rows: Vec::new(),
             binary_bytes: 0,
@@ -5603,6 +5734,8 @@ fn dump_table_rows_streamed(
     let context = DumpRowContext {
         output: &output,
         model_export: model.as_ref(),
+        metadata_only: false,
+        defaults_policy: UnresolvedDefaultsPolicy::Strict,
         type_set_leaves: &type_set_leaves,
         output_dir,
         table,
@@ -5882,6 +6015,7 @@ fn dump_table_rows_streamed(
         _ => None,
     };
     Ok(DumpedTable {
+        unresolved_default_properties: Vec::new(),
         rows: manifests,
         failed_rows: Vec::new(),
         binary_bytes,
@@ -6608,7 +6742,7 @@ fn dump_table_row_bytes(
     };
 
     let static_source_asset = context.source_assets.get(file_name);
-    let parsed_form_body = if matches!(
+    let parsed_form_body = if !context.metadata_only && matches!(
         static_source_asset.map(|asset| &asset.kind),
         Some(SourceAssetKind::Form { .. })
     ) {
@@ -6714,12 +6848,13 @@ fn dump_table_row_bytes(
 
     let mut metadata_xml_rows = 0;
     let mut metadata_xml_diagnostic = None;
+    let mut unresolved_default_properties = Vec::new();
     let mut model_row = false;
     let metadata_xml_relative = if context.extract_metadata_xml {
         let started = Instant::now();
         let mut shadow_us = 0;
-        let legacy_from_text = |row: &MetadataTextRow| {
-            extract_metadata_source_xml_from_text_row_audited_with_object_ref_resolutions(
+        let mut legacy_from_text = |row: &MetadataTextRow| {
+            extract_metadata_source_xml_from_text_row_audited_with_object_ref_resolutions_and_defaults(
                 row,
                 context.type_index,
                 context.type_index_collisions,
@@ -6735,6 +6870,8 @@ fn dump_table_row_bytes(
                 context.subsystem_refs,
                 context.source_version,
                 context.type_set_leaves,
+                context.defaults_policy,
+                &mut unresolved_default_properties,
             )
         };
         let extracted = if context
@@ -6846,7 +6983,7 @@ fn dump_table_row_bytes(
 
     let mut source_asset_rows = 0;
     let mut source_assets = SourceAssetCompletenessReport::default();
-    let source_asset_relative = if metadata_xml_relative.is_none() {
+    let source_asset_relative = if !context.metadata_only && metadata_xml_relative.is_none() {
         let started = Instant::now();
         let dynamic_asset;
         let asset = match context.source_assets.get(file_name) {
@@ -6968,6 +7105,7 @@ fn dump_table_row_bytes(
     };
 
     Ok(DumpedRow {
+        unresolved_default_properties,
         manifest: MssqlDumpRowManifest {
             file_name: file_name.to_string(),
             part_no,
@@ -13007,6 +13145,49 @@ fn extract_metadata_source_xml_from_text_row_with_owner_graph_diagnostic(
     owner_graph_diagnostic: &mut Option<MetadataSourceExtractionDiagnostic>,
     type_set_leaves: &MetadataTypeSetLeafIndex,
 ) -> Option<ExtractedMetadataSourceXml> {
+    extract_metadata_source_xml_from_text_row_with_owner_graph_diagnostic_and_defaults(
+        row,
+        type_index,
+        type_index_collisions,
+        object_refs,
+        object_ref_resolutions,
+        metadata_object_refs,
+        configuration_root_object_refs,
+        recalculation_refs,
+        root_recalculation_refs,
+        functional_option_refs,
+        form_refs,
+        template_refs,
+        subsystem_refs,
+        source_version,
+        owner_graph_diagnostic,
+        type_set_leaves,
+        UnresolvedDefaultsPolicy::Strict,
+        &mut Vec::new(),
+    )
+}
+
+fn extract_metadata_source_xml_from_text_row_with_owner_graph_diagnostic_and_defaults(
+    row: &MetadataTextRow,
+    type_index: &BTreeMap<String, String>,
+    type_index_collisions: &BTreeSet<String>,
+    object_refs: &BTreeMap<String, String>,
+    object_ref_resolutions: &BTreeMap<String, MetadataObjectReferenceResolution>,
+    metadata_object_refs: &BTreeMap<String, String>,
+    configuration_root_object_refs: &BTreeMap<String, String>,
+    recalculation_refs: &BTreeMap<String, CalculationRecalculationReference>,
+    root_recalculation_refs: &CalculationRootRecalculationReferences,
+    functional_option_refs: &BTreeMap<String, String>,
+    form_refs: &BTreeMap<String, FormSourceReference>,
+    template_refs: &BTreeMap<String, TemplateSourceReference>,
+    subsystem_refs: &BTreeMap<String, SubsystemSourceReference>,
+    source_version: InfobaseConfigSourceVersion,
+    owner_graph_diagnostic: &mut Option<MetadataSourceExtractionDiagnostic>,
+    type_set_leaves: &MetadataTypeSetLeafIndex,
+    defaults_policy: UnresolvedDefaultsPolicy,
+    unresolved_defaults: &mut Vec<UnresolvedDefaultProperty>,
+) -> Option<ExtractedMetadataSourceXml> {
+    let mut pending_unresolved_defaults = Vec::new();
     let uuid = row.file_name.as_str();
     if uuid.contains('.') {
         return None;
@@ -13383,7 +13564,7 @@ fn extract_metadata_source_xml_from_text_row_with_owner_graph_diagnostic(
         )?;
         format_report_source_xml(&header, &report, source_version, type_set_leaves).into_bytes()
     } else if kind == "DataProcessor" {
-        let data_processor = parse_data_processor_properties_from_text(
+        let (data_processor, omissions) = parse_data_processor_properties_from_text_with_defaults(
             text,
             uuid,
             type_index,
@@ -13392,7 +13573,9 @@ fn extract_metadata_source_xml_from_text_row_with_owner_graph_diagnostic(
             metadata_object_refs,
             form_refs,
             template_refs,
+            defaults_policy,
         )?;
+        pending_unresolved_defaults = omissions;
         format_data_processor_source_xml(&header, &data_processor, source_version, type_set_leaves)
             .into_bytes()
     } else if kind == "Document" {
@@ -13736,6 +13919,7 @@ fn extract_metadata_source_xml_from_text_row_with_owner_graph_diagnostic(
         xml = xml_text.into_bytes();
     }
 
+    unresolved_defaults.extend(pending_unresolved_defaults);
     Some(ExtractedMetadataSourceXml { relative_path, xml })
 }
 
@@ -13799,8 +13983,48 @@ fn extract_metadata_source_xml_from_text_row_audited_with_object_ref_resolutions
     source_version: InfobaseConfigSourceVersion,
     type_set_leaves: &MetadataTypeSetLeafIndex,
 ) -> std::result::Result<ExtractedMetadataSourceXml, MetadataSourceExtractionDiagnostic> {
+    extract_metadata_source_xml_from_text_row_audited_with_object_ref_resolutions_and_defaults(
+        row,
+        type_index,
+        type_index_collisions,
+        object_refs,
+        object_ref_resolutions,
+        metadata_object_refs,
+        configuration_root_object_refs,
+        recalculation_refs,
+        root_recalculation_refs,
+        functional_option_refs,
+        form_refs,
+        template_refs,
+        subsystem_refs,
+        source_version,
+        type_set_leaves,
+        UnresolvedDefaultsPolicy::Strict,
+        &mut Vec::new(),
+    )
+}
+
+fn extract_metadata_source_xml_from_text_row_audited_with_object_ref_resolutions_and_defaults(
+    row: &MetadataTextRow,
+    type_index: &BTreeMap<String, String>,
+    type_index_collisions: &BTreeSet<String>,
+    object_refs: &BTreeMap<String, String>,
+    object_ref_resolutions: &BTreeMap<String, MetadataObjectReferenceResolution>,
+    metadata_object_refs: &BTreeMap<String, String>,
+    configuration_root_object_refs: &BTreeMap<String, String>,
+    recalculation_refs: &BTreeMap<String, CalculationRecalculationReference>,
+    root_recalculation_refs: &CalculationRootRecalculationReferences,
+    functional_option_refs: &BTreeMap<String, String>,
+    form_refs: &BTreeMap<String, FormSourceReference>,
+    template_refs: &BTreeMap<String, TemplateSourceReference>,
+    subsystem_refs: &BTreeMap<String, SubsystemSourceReference>,
+    source_version: InfobaseConfigSourceVersion,
+    type_set_leaves: &MetadataTypeSetLeafIndex,
+    defaults_policy: UnresolvedDefaultsPolicy,
+    unresolved_defaults: &mut Vec<UnresolvedDefaultProperty>,
+) -> std::result::Result<ExtractedMetadataSourceXml, MetadataSourceExtractionDiagnostic> {
     let mut owner_graph_diagnostic = None;
-    if let Some(extracted) = extract_metadata_source_xml_from_text_row_with_owner_graph_diagnostic(
+    if let Some(extracted) = extract_metadata_source_xml_from_text_row_with_owner_graph_diagnostic_and_defaults(
         row,
         type_index,
         type_index_collisions,
@@ -13817,6 +14041,8 @@ fn extract_metadata_source_xml_from_text_row_audited_with_object_ref_resolutions
         source_version,
         &mut owner_graph_diagnostic,
         type_set_leaves,
+        defaults_policy,
+        unresolved_defaults,
     ) {
         return Ok(extracted);
     }
@@ -19995,7 +20221,26 @@ fn parse_data_processor_empty_ref_fill_values(
     type_index_collisions: &BTreeSet<String>,
     object_refs: &BTreeMap<String, String>,
 ) -> Option<BTreeMap<String, DataProcessorEmptyRefExpectation>> {
+    parse_data_processor_empty_ref_fill_values_with_defaults(
+        text,
+        owner_header,
+        type_index,
+        type_index_collisions,
+        object_refs,
+        UnresolvedDefaultsPolicy::Strict,
+    ).map(|(expectations, _)| expectations)
+}
+
+fn parse_data_processor_empty_ref_fill_values_with_defaults(
+    text: &str,
+    owner_header: &MetadataHeader,
+    type_index: &BTreeMap<String, String>,
+    type_index_collisions: &BTreeSet<String>,
+    object_refs: &BTreeMap<String, String>,
+    defaults_policy: UnresolvedDefaultsPolicy,
+) -> Option<(BTreeMap<String, DataProcessorEmptyRefExpectation>, Vec<UnresolvedDefaultProperty>)> {
     let mut attributes = BTreeMap::new();
+    let mut unresolved_defaults = Vec::new();
 
     for (header, marker_start) in
         nested_headers_with_offsets_from_text(text, &owner_header.uuid, |_| true)
@@ -20082,12 +20327,26 @@ fn parse_data_processor_empty_ref_fill_values(
         // value (`Enum.ЕдиницыИзмеренияВремени.EnumValue.День` and five more)
         // were refused outright.
         if !information_register_uuid_is_zero(&fill_value_id) {
+            // The opt-in never turns an unresolved concrete value into an omission.
+            if defaults_policy == UnresolvedDefaultsPolicy::AllowUnresolvedDefaults
+                && unique_metadata_type_reference(type_index, type_index_collisions, &fill_owner_type_id).is_none()
+            {
+                return None;
+            }
             continue;
         }
         let selected_count = pattern_type_ids
             .iter()
             .filter(|type_id| type_id.eq_ignore_ascii_case(&fill_owner_type_id))
             .count();
+        if selected_count == 0 && defaults_policy == UnresolvedDefaultsPolicy::AllowUnresolvedDefaults {
+            let omission = unresolved_defaults::unresolved_empty_reference(
+                &owner_header.uuid, &header.uuid, &pattern_type_ids,
+                &fill_owner_type_id, &fill_value_id, type_index, type_index_collisions, object_refs,
+            )?;
+            unresolved_defaults.push(omission);
+            continue;
+        }
         if selected_count != 1
             || object_refs
                 .keys()
@@ -20122,7 +20381,7 @@ fn parse_data_processor_empty_ref_fill_values(
         }
     }
 
-    Some(attributes)
+    Some((attributes, unresolved_defaults))
 }
 
 fn data_processor_tabular_attribute_identity_count(text: &str, child_uuid: &str) -> usize {
@@ -32527,6 +32786,30 @@ fn parse_data_processor_properties_from_text(
     form_refs: &BTreeMap<String, FormSourceReference>,
     template_refs: &BTreeMap<String, TemplateSourceReference>,
 ) -> Option<DataProcessorProperties> {
+    parse_data_processor_properties_from_text_with_defaults(
+        text,
+        uuid,
+        type_index,
+        type_index_collisions,
+        object_refs,
+        metadata_object_refs,
+        form_refs,
+        template_refs,
+        UnresolvedDefaultsPolicy::Strict,
+    ).map(|(properties, _)| properties)
+}
+
+fn parse_data_processor_properties_from_text_with_defaults(
+    text: &str,
+    uuid: &str,
+    type_index: &BTreeMap<String, String>,
+    type_index_collisions: &BTreeSet<String>,
+    object_refs: &BTreeMap<String, String>,
+    metadata_object_refs: &BTreeMap<String, String>,
+    form_refs: &BTreeMap<String, FormSourceReference>,
+    template_refs: &BTreeMap<String, TemplateSourceReference>,
+    defaults_policy: UnresolvedDefaultsPolicy,
+) -> Option<(DataProcessorProperties, Vec<UnresolvedDefaultProperty>)> {
     let header = parse_metadata_header_from_text(text, uuid)?;
     let fields = metadata_object_fields(text)?;
     if !ibcmd_schema::metadata_storage_facts::data_processor_owner_revision(
@@ -32537,12 +32820,13 @@ fn parse_data_processor_properties_from_text(
 
     let settings_composer_attributes =
         parse_data_processor_settings_composer_attributes(text, &header, type_index)?;
-    let empty_ref_fill_values = parse_data_processor_empty_ref_fill_values(
+    let (empty_ref_fill_values, unresolved_defaults) = parse_data_processor_empty_ref_fill_values_with_defaults(
         text,
         &header,
         type_index,
         type_index_collisions,
         object_refs,
+        defaults_policy,
     )?;
     let mut child_metadata_objects = parse_attribute_tabular_section_child_objects(
         "DataProcessor",
@@ -32568,6 +32852,12 @@ fn parse_data_processor_properties_from_text(
         return None;
     }
 
+    if !unresolved_defaults::apply_omissions(
+        &mut child_metadata_objects, &unresolved_defaults, type_index, type_index_collisions,
+    ) {
+        return None;
+    }
+
     let mut generated_types = Vec::new();
     push_generated_type_entry(
         &mut generated_types,
@@ -32586,7 +32876,7 @@ fn parse_data_processor_properties_from_text(
         "Manager",
     );
 
-    Some(DataProcessorProperties {
+    Some((DataProcessorProperties {
         generated_types,
         use_standard_commands: parse_1c_bool_field(fields.get(5).copied()).unwrap_or(true),
         default_form: parse_owner_form_ref(fields.get(4).copied(), form_refs, object_refs),
@@ -32608,7 +32898,7 @@ fn parse_data_processor_properties_from_text(
             type_index,
             object_refs,
         ),
-    })
+    }, unresolved_defaults))
 }
 
 fn parse_enum_properties_from_text(

@@ -14,6 +14,7 @@ pub mod adopted;
 pub mod adoption;
 pub mod predefined;
 pub mod root;
+pub mod metadata_only;
 
 use std::{fs, path::Path};
 
@@ -100,10 +101,28 @@ pub fn export_entries_to_source(
 }
 
 fn finish_extension(
+    report: StorageImageSourceExportReport,
+    extension: Option<Vec<(String, Vec<u8>)>>,
+    output_dir: &Path,
+    source_version: InfobaseConfigSourceVersion,
+) -> Result<StorageImageSourceExportReport> {
+    finish_extension_with_policy(report, extension, output_dir, source_version, AdoptionPolicy::Permissive)
+}
+
+/// The established full export retains its fallback; the new metadata-only
+/// contract must not report uncertain controlled-property semantics as supported.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum AdoptionPolicy {
+    Permissive,
+    MetadataOnly,
+}
+
+fn finish_extension_with_policy(
     mut report: StorageImageSourceExportReport,
     extension: Option<Vec<(String, Vec<u8>)>>,
     output_dir: &Path,
     source_version: InfobaseConfigSourceVersion,
+    policy: AdoptionPolicy,
 ) -> Result<StorageImageSourceExportReport> {
     if let Some(entries) = extension {
         if let Err(error) = finish(&entries, output_dir, source_version) {
@@ -111,7 +130,7 @@ fn finish_extension(
             // is reported, instead of failing an export that used to succeed.
             degrade_root(&mut report, &entries, &format!("{error:#}"));
         }
-        finish_adopted(&entries, output_dir, &mut report)?;
+        finish_adopted(&entries, output_dir, &mut report, policy)?;
     }
     Ok(report)
 }
@@ -123,6 +142,7 @@ fn finish_adopted(
     entries: &[(String, Vec<u8>)],
     output_dir: &Path,
     report: &mut StorageImageSourceExportReport,
+    policy: AdoptionPolicy,
 ) -> Result<()> {
     let rows = Rows::new(entries);
     let root = rows.root().map(|(uuid, _)| uuid).ok();
@@ -195,10 +215,18 @@ fn finish_adopted(
             });
         match rewritten {
             Ok(unknown) if !unknown.0.is_empty() => {
-                entry.message = Some(format!(
-                    "extension writer: controlled properties {} are not known; every property kept",
-                    unknown.0.join(", ")
-                ));
+                if policy == AdoptionPolicy::MetadataOnly {
+                    entry.disposition = StorageExportDisposition::Failed;
+                    entry.message = Some(format!(
+                        "extension writer: controlled properties {} are not known; metadata-only export refused",
+                        unknown.0.join(", ")
+                    ));
+                } else {
+                    entry.message = Some(format!(
+                        "extension writer: controlled properties {} are not known; every property kept",
+                        unknown.0.join(", ")
+                    ));
+                }
             }
             Ok(_) => {}
             // The object keeps the pipeline's rendering and is reported, as the
@@ -433,7 +461,7 @@ mod tests {
             ),
         };
 
-        finish_adopted(&entries, &dir, &mut report).unwrap();
+        finish_adopted(&entries, &dir, &mut report, AdoptionPolicy::Permissive).unwrap();
 
         let bad = &report.storage.entries[1];
         assert_eq!(bad.disposition, StorageExportDisposition::Failed);

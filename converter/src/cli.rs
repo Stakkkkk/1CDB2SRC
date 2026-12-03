@@ -530,6 +530,14 @@ pub struct CfExportArgs {
     /// Target source XML dialect.
     #[arg(long, value_enum, default_value_t = InfobaseConfigSourceVersion::V2_20, hide = true)]
     pub source_version: InfobaseConfigSourceVersion,
+    /// Export only a CFE's metadata definitions. Module and resource bodies
+    /// are omitted, and no complete ConfigDumpInfo or load/update index is made.
+    #[arg(long, conflicts_with_all = ["index", "update"])]
+    pub metadata_only: bool,
+    /// Keep definition XML while explicitly omitting unresolved nil defaults.
+    /// Requires --metadata-only; the result is partial, never a strict success.
+    #[arg(long, requires = "metadata_only")]
+    pub allow_unresolved_defaults: bool,
     /// Replace files under the output directory.
     #[arg(long, alias = "force")]
     pub overwrite: bool,

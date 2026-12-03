@@ -1,0 +1,147 @@
+{
+  "schema": "1cdb2src-cfe-source/v1",
+  "component": "Experimental standalone CFE metadata exporter",
+  "base_commit": "4e0ab02613799b5462e42fb859fedf52df0604c2",
+  "upstream": "https://github.com/Untru/ibcmd-rs",
+  "created_utc": "2026-12-03T17:38:40.201441+00:00",
+  "files": {
+    "CFE-TO-XML.ru.md": {
+      "bytes": 14700,
+      "sha256": "f49f4d24205ea7a402a7c9cd78f09eeed68b0818c0d80888c9f8975d7327068f"
+    },
+    "NOTICE.md": {
+      "bytes": 3729,
+      "sha256": "d585c37409a01a49ef7f7ad45cf43d32be6ff2e31d60289572f5925b346708fb"
+    },
+    "README.md": {
+      "bytes": 31621,
+      "sha256": "542addd6e74b130618c45d3cf718281b2cafaf68415364977e853d6e3a79eec3"
+    },
+    "cfe-runtime/Dockerfile": {
+      "bytes": 371,
+      "sha256": "13f0fe5f350ba42612437edb2591c8823ea011a80bd16dabdfb00169bbafc951"
+    },
+    "cfe-runtime/README.ru.md": {
+      "bytes": 4860,
+      "sha256": "37ea10386e630f4178754ffd7b0817168cc81671365f6e4c5d78d5a129d0f8c3"
+    },
+    "cfe_to_xml.py": {
+      "bytes": 38200,
+      "sha256": "77339f3315745fa400048467a163059d93e094ed4b93c55ae545678265df01f5"
+    },
+    "converter/Cargo.lock": {
+      "bytes": 45948,
+      "sha256": "d36182664e9b0184be324ac895fb694859b2bb6b56331a196fc8ea10435bf4a7"
+    },
+    "converter/Cargo.toml": {
+      "bytes": 4088,
+      "sha256": "10d7958d9e142a5d9cf8cc3dd683d927f851e0efca138dad497defa6bace92c2"
+    },
+    "converter/src/cfe_metadata_test_support.rs": {
+      "bytes": 3564,
+      "sha256": "096e5e0dc530f322b4915d754f3cb696e6e0e1c99c3a5399b30c7c984b48d7d6"
+    },
+    "converter/src/cli.rs": {
+      "bytes": 263562,
+      "sha256": "916b48587e4db2a4b7ebd2c84b6f186d4dbb66d25387173231ece60e4749f3da"
+    },
+    "converter/src/commands/cf.rs": {
+      "bytes": 94583,
+      "sha256": "892d107ed6892cc5ac91d07a5a742c88edc5f733020be768a4972191e8885ca9"
+    },
+    "converter/src/extension/adopted.rs": {
+      "bytes": 29874,
+      "sha256": "9de24bddd24c6a833d98abf50cee85c998dbf5e340f89a9e25a3445a59a5f1bb"
+    },
+    "converter/src/extension/metadata_only.rs": {
+      "bytes": 12509,
+      "sha256": "60e0b40f237ada8ebfb870107f40e06efeb81f8a113e2f1521a1e1efba1dee45"
+    },
+    "converter/src/extension/mod.rs": {
+      "bytes": 19601,
+      "sha256": "358832cedcbc6454c756a36eb402d7507b22a2efc49fd3ccc158e84c340afa5a"
+    },
+    "converter/src/lib.rs": {
+      "bytes": 1969,
+      "sha256": "dcd21d6babdfd768a81a0cb05c812ef2b55cadcbb8152f7b2c3d7358bf975478"
+    },
+    "converter/src/mssql_dump/extension/mod.rs": {
+      "bytes": 62269,
+      "sha256": "088993356a38e62b47071ed02a8943096ec407ee3a0463f2fb99570656579a79"
+    },
+    "converter/src/mssql_dump/mod.rs": {
+      "bytes": 1817273,
+      "sha256": "ffea81cdde917b1bf8d1e9247c4425f7af696c9b28efd86d70554370f71417aa"
+    },
+    "converter/src/mssql_dump/unresolved_defaults.rs": {
+      "bytes": 5510,
+      "sha256": "0624800954430f62afb81617c1dddeabe2429553df9dfb67cf57e1ed937d75cc"
+    },
+    "converter/src/mssql_dump/unresolved_defaults/tests.rs": {
+      "bytes": 8900,
+      "sha256": "201bdf83330a638c02d94783d6e1bcc877897a57354fed3441b35cf15505f2fe"
+    },
+    "converter/tests/cfe_adopted_properties.rs": {
+      "bytes": 10587,
+      "sha256": "d5266e5b49b8a3273e60a44a11fe7bb46c646fa1859aeefe861761712eed6241"
+    },
+    "converter/tests/cfe_metadata_contract.rs": {
+      "bytes": 2645,
+      "sha256": "2c06350521cac3c79b59ea8c5cf506bbd5f9efe4155eabd637d19a867d892ee6"
+    },
+    "converter/tests/cfe_metadata_only.rs": {
+      "bytes": 14151,
+      "sha256": "042813f9070f5d67670873f58a15445701119f0bea29a9c4dd22b1431adb0a39"
+    },
+    "converter/tests/cfe_partial_defaults.rs": {
+      "bytes": 5199,
+      "sha256": "ee60c8242fb712ece3aece7b2a13a0ee2b93f18dc10deadf48cbab33c9ba3522"
+    },
+    "converter/tests/fixtures/cfe_metadata_only.hex": {
+      "bytes": 9480,
+      "sha256": "a5d514dc78aff02f0bfe643c74d57db5c90ea45292de7708b3feb82173c45baf"
+    },
+    "tests/test_cfe_to_xml.py": {
+      "bytes": 25362,
+      "sha256": "238a126e282189e02b78c702c7a35e7839a18bb45f3c2b6f73462c28659b2856"
+    }
+  },
+  "converter_source_snapshot": {
+    "files": 1389,
+    "canonical_file_facts_sha256": "97ac097dfbedabf3dfa1ec27769372f009971a0723cd1653270109b4ea7c7afc",
+    "selection": "All Git-tracked regular files under converter/, using repository-relative POSIX paths",
+    "record_fields": [
+      "path",
+      "bytes",
+      "sha256"
+    ],
+    "canonicalization": "Sort records by path; Python json.dumps(records, sort_keys=True, separators=(comma,colon), ensure_ascii=True), UTF-8 encode, SHA-256; no trailing newline"
+  },
+  "build": {
+    "rust": "1.95.0",
+    "target": "x86_64-unknown-linux-gnu",
+    "features": [
+      "experimental-native-projection"
+    ],
+    "profile": "release",
+    "builder_image_id": "sha256:6258907abe69656e41cd992e0b705cdcfabcbbe3db374f92ed2d47121282d4a1",
+    "source_date_epoch": 1791526512,
+    "test_support_feature_in_runtime": false
+  },
+  "runtime": {
+    "elf_sha256": "9eb3d2f77511087844635191d6b418060f5c145ee65b31efc1c568a536769130",
+    "elf_bytes": 65341336,
+    "local_validation_image_id": "sha256:cfb067f21029adb2c65b9bc96944a188a37361e00b283e574d15e72dedc49a88",
+    "base_image_id": "sha256:389afccd9cca1579e1c4a44c14a75320675d4e3fbb746a513d750d0315f9edc9",
+    "binary_or_image_archive_in_this_component": false
+  },
+  "scope": {
+    "platform_required": false,
+    "database_used": false,
+    "metadata_only": true,
+    "full_roundtrip_source": false,
+    "unresolved_defaults": "explicit flag, separately marked partial result, exit3",
+    "old_cf_runtime_replaced": false
+  },
+  "reproduce": "cfe-runtime/README.ru.md"
+}

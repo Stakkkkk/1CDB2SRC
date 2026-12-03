@@ -72,3 +72,8 @@ pub mod mssql_live_continue;
 
 mod profile_process;
 mod rac_process;
+
+// Explicit test-only facade; normal library and runtime builds do not include it.
+#[cfg(feature = "cfe-metadata-test-support")]
+#[doc(hidden)]
+pub mod cfe_metadata_test_support;

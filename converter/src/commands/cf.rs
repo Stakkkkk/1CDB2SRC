@@ -143,7 +143,19 @@ pub struct CfExportReport {
     /// With `--update`: how the tree was brought up to the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update: Option<crate::update::UpdateSummary>,
+    #[serde(skip_serializing_if = "false_flag")]
+    pub metadata_only: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata_scope: Option<crate::extension::metadata_only::MetadataOnlyScope>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata_result_status: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strict_success: Option<bool>,
     pub errors: Vec<CfDiagnostic>,
+}
+
+fn false_flag(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Serialize)]
@@ -982,6 +994,14 @@ fn bootstrap_failure_many(args: &CfBootstrapArgs, errors: Vec<CfDiagnostic>) -> 
 
 fn export(args: CfExportArgs) -> Result<CfCommandReport, CfCommandError> {
     let profile = profile_report_values(&args.profile, args.compression);
+    if args.allow_unresolved_defaults && !args.metadata_only {
+        return Err(export_failure(&args, profile, "unresolved_defaults_conflict",
+            "--allow-unresolved-defaults requires --metadata-only".to_owned()));
+    }
+    if args.metadata_only && (args.index || args.update) {
+        return Err(export_failure(&args, profile, "metadata_only_conflict",
+            "--metadata-only cannot create or update a complete source index".to_owned()));
+    }
     let source_profile = StorageProfileId::parse(&args.profile).map_err(|source| {
         export_failure(
             &args,
@@ -1023,6 +1043,10 @@ fn export(args: CfExportArgs) -> Result<CfCommandReport, CfCommandError> {
             profile,
             export: None,
             update: Some(summary),
+            metadata_only: false,
+            metadata_scope: None,
+            metadata_result_status: None,
+            strict_success: None,
             errors: Vec::new(),
         }));
     }
@@ -1035,6 +1059,46 @@ fn export(args: CfExportArgs) -> Result<CfCommandReport, CfCommandError> {
         )
     })?;
     let overwrite = args.overwrite || args.update;
+    if args.metadata_only {
+        let (exported, scope) = crate::extension::metadata_only::export_with_defaults(
+            archive, &args.output_dir, overwrite, args.source_version, args.allow_unresolved_defaults,
+        ).map_err(|error| export_failure(&args, profile.clone(), "metadata_export_failed", format!("{error:#}")))?;
+        let mut errors = Vec::new();
+        if exported.storage.failed > 0 {
+            errors.push(diagnostic("entry_export_failed", format!("{} metadata definition entries failed", exported.storage.failed)));
+        }
+        // Here opaque means an unsupported definition, not a body omitted by
+        // policy. It must never turn into a successful metadata projection.
+        if exported.storage.opaque > 0 {
+            errors.push(diagnostic("opaque_export_refused", format!("{} metadata definitions remain opaque", exported.storage.opaque)));
+        }
+        let partial = !scope.unresolved_default_properties.is_empty() && errors.is_empty();
+        if partial {
+            errors.push(diagnostic("unresolved_default_properties",
+                format!("{} default properties remain unresolved; partial metadata only", scope.unresolved_default_properties.len())));
+        }
+        let report = CfExportReport {
+            schema_version: REPORT_SCHEMA_VERSION,
+            command: "export",
+            ok: errors.is_empty(),
+            input: display_path(&args.input),
+            output_dir: display_path(&args.output_dir),
+            source_version: args.source_version.as_str(),
+            profile,
+            export: Some(exported),
+            update: None,
+            metadata_only: true,
+            metadata_scope: Some(scope),
+            metadata_result_status: partial.then_some("PARTIAL_UNRESOLVED_PROPERTIES"),
+            strict_success: partial.then_some(false),
+            errors,
+        };
+        return if report.ok {
+            Ok(CfCommandReport::Export(report))
+        } else {
+            Err(CfCommandError { report: Box::new(CfCommandReport::Export(report)) })
+        };
+    }
     let write_index = args.index || args.update;
     let mut update = None;
     // A full update of an existing tree exports here first, then replaces
@@ -1095,6 +1159,10 @@ fn export(args: CfExportArgs) -> Result<CfCommandReport, CfCommandError> {
                     profile,
                     export: partial,
                     update: Some(summary),
+                    metadata_only: false,
+                    metadata_scope: None,
+                    metadata_result_status: None,
+                    strict_success: None,
                     errors: Vec::new(),
                 }));
             }
@@ -1196,6 +1264,10 @@ fn export(args: CfExportArgs) -> Result<CfCommandReport, CfCommandError> {
                 profile,
                 export: Some(export),
                 update,
+                metadata_only: false,
+                metadata_scope: None,
+                metadata_result_status: None,
+                strict_success: None,
                 errors,
             })),
         });
@@ -1244,6 +1316,10 @@ fn export(args: CfExportArgs) -> Result<CfCommandReport, CfCommandError> {
         profile,
         export: Some(export),
         update,
+        metadata_only: false,
+        metadata_scope: None,
+        metadata_result_status: None,
+        strict_success: None,
         errors: Vec::new(),
     };
     if failed > 0 {
@@ -1293,6 +1369,10 @@ fn export_failure(
             profile,
             export: None,
             update: None,
+            metadata_only: false,
+            metadata_scope: None,
+            metadata_result_status: None,
+            strict_success: None,
             errors: vec![diagnostic(code, message)],
         })),
     }

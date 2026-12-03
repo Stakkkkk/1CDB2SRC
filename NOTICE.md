@@ -27,4 +27,13 @@ e4823a015f093e3e805da57f874793cf767d35675314baf58a13424f3f67a0df.
 основанный на неизменённых слоях python:3.13-slim-bookworm с закреплённым
 digest. Его архив, исходники и runtime проверяются по manifest.json.
 Компоненты CPython и Debian сохраняют собственные лицензии и уведомления;
-см. app/runtime/fast-helper/THIRD-PARTY-NOTICES.txt. Конвертер не пересобран.
+см. app/runtime/fast-helper/THIRD-PARTY-NOTICES.txt. Прежний образ
+`app/runtime` для команд CF/СУБД не изменяется.
+
+Экспериментальная команда [`cfe_to_xml.py`](CFE-TO-XML.ru.md) использует
+отдельно пересобранный ibcmd-rs с `--metadata-only` и явным частичным
+режимом неизвестных значений. Авторство и MIT-лицензия ibcmd-rs сохраняются;
+таблицы соответствий свойств дополнены по уже включённой EDT-метамодели.
+Исходники сборки — `converter`, рецепт — [cfe-runtime](cfe-runtime/README.ru.md).
+Манифесты старой поставки не подтверждают новую CFE-сборку; её отдельные
+исходники и runtime фиксируются в `cfe-runtime/source-manifest.json`.

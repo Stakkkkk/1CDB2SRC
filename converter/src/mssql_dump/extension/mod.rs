@@ -680,6 +680,7 @@ pub fn export_extension_image_to_source(
         // ExtensionContext base provider, not through the .cfe export's
         // foreign references.
         None,
+        false,
     );
     let context = active();
     drop(guard);

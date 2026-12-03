@@ -26,6 +26,8 @@ experimental-native-projection = ["ibcmd-xml/experimental-native-projection"]
 platform-oracle = []
 mssql-live-tests = []
 research-corpus-tests = []
+# Test-only access to the neutral CFE contract checks; excluded from production.
+cfe-metadata-test-support = []
 
 [dependencies]
 anyhow = "1.0"
@@ -99,3 +101,9 @@ harness = false
 name = "managed_command_deadline"
 path = "tests/managed_command_deadline.rs"
 harness = false
+
+# Runs existing neutral assertions without compiling the historical lib-test corpus.
+[[test]]
+name = "cfe_metadata_contract"
+path = "tests/cfe_metadata_contract.rs"
+required-features = ["cfe-metadata-test-support"]

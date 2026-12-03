@@ -92,6 +92,58 @@ const STATES: &[(&str, &str)] = &[
     ("3245b9fe-57f9-43dc-9c11-030f0617ce16", "Rights"),
 ];
 
+/// Additional identities documented by the vendored EDT metadata model, not
+/// inferred from a user's XML. Keep their owner classes: accepting a familiar
+/// UUID on an unrelated class would hide a genuinely unknown interpretation.
+///
+/// Source: crates/ibcmd-edt/vendor/morph1c/{inventory/metamodel.jsonl,
+/// crates/core/src/spec/metadata/_generated/*.rs}. The ordinary fields are
+/// serialized metadata properties; the three blocks are external/transient
+/// metadata-property references (recordSetModule, template, package).
+#[derive(Clone, Copy)]
+enum DocumentedMeaning {
+    Property(&'static str),
+    Block(&'static str),
+}
+
+struct DocumentedProperty {
+    uuid: &'static str,
+    owners: &'static [&'static str],
+    meaning: DocumentedMeaning,
+}
+
+const OBJECT_FORM_OWNERS: &[&str] = &[
+    "BusinessProcess", "Catalog", "ChartOfAccounts", "ChartOfCalculationTypes",
+    "ChartOfCharacteristicTypes", "DimensionTable", "Document", "ExchangePlan", "Table", "Task",
+];
+const LIST_FORM_OWNERS: &[&str] = &[
+    "AccountingRegister", "AccumulationRegister", "BusinessProcess", "CalculationRegister", "Catalog",
+    "ChartOfAccounts", "ChartOfCalculationTypes", "ChartOfCharacteristicTypes", "Cube", "DimensionTable",
+    "Document", "Enum", "ExchangePlan", "InformationRegister", "Table", "Task",
+];
+const CHOICE_FORM_OWNERS: &[&str] = &[
+    "BusinessProcess", "Catalog", "ChartOfAccounts", "ChartOfCalculationTypes",
+    "ChartOfCharacteristicTypes", "DimensionTable", "Document", "Enum", "ExchangePlan", "Table", "Task",
+];
+const FOLDER_FORM_OWNERS: &[&str] = &["Catalog", "ChartOfCharacteristicTypes"];
+
+const DOCUMENTED_PROPERTIES: &[DocumentedProperty] = &[
+    DocumentedProperty { uuid: "b69601f3-4cf6-11d4-9415-008048da11f9", owners: OBJECT_FORM_OWNERS, meaning: DocumentedMeaning::Property("DefaultObjectForm") },
+    DocumentedProperty { uuid: "b69601f5-4cf6-11d4-9415-008048da11f9", owners: LIST_FORM_OWNERS, meaning: DocumentedMeaning::Property("DefaultListForm") },
+    DocumentedProperty { uuid: "b69601f6-4cf6-11d4-9415-008048da11f9", owners: CHOICE_FORM_OWNERS, meaning: DocumentedMeaning::Property("DefaultChoiceForm") },
+    DocumentedProperty { uuid: "b69601f4-4cf6-11d4-9415-008048da11f9", owners: FOLDER_FORM_OWNERS, meaning: DocumentedMeaning::Property("DefaultFolderForm") },
+    DocumentedProperty { uuid: "2b191b80-4ada-11d6-a3c9-0050bae0a776", owners: FOLDER_FORM_OWNERS, meaning: DocumentedMeaning::Property("DefaultFolderChoiceForm") },
+    DocumentedProperty { uuid: "53c0f725-cc2e-4a43-a19b-3740401a996b", owners: FOLDER_FORM_OWNERS, meaning: DocumentedMeaning::Property("AuxiliaryFolderForm") },
+    DocumentedProperty { uuid: "8c626437-9d8e-44dc-b70d-fc827b097643", owners: FOLDER_FORM_OWNERS, meaning: DocumentedMeaning::Property("AuxiliaryFolderChoiceForm") },
+    DocumentedProperty { uuid: "353c5ce0-0b3c-11d6-a3c7-0050bae0a776", owners: &["InformationRegister"], meaning: DocumentedMeaning::Property("DefaultRecordForm") },
+    DocumentedProperty { uuid: "a6284a90-aa5c-4d44-80e6-b7d30b01ae78", owners: &["CommandGroup"], meaning: DocumentedMeaning::Property("Category") },
+    DocumentedProperty { uuid: "c8a6c337-57d5-479f-84c5-76c73e6761ee", owners: &["WebService", "XDTOPackage"], meaning: DocumentedMeaning::Property("Namespace") },
+    DocumentedProperty { uuid: "43678597-7217-4072-81e0-568f44ff6f3d", owners: &["Report", "ExternalReport"], meaning: DocumentedMeaning::Property("MainDataCompositionSchema") },
+    DocumentedProperty { uuid: "9f36fd70-4bf4-47f6-b235-935f73aab43f", owners: &["AccountingRegister", "AccumulationRegister", "CalculationRegister", "Cube", "InformationRegister", "Recalculation", "Sequence", "Table"], meaning: DocumentedMeaning::Block("RecordSetModule") },
+    DocumentedProperty { uuid: "8eb4fad1-1fa6-403e-970f-2c12dbb43e23", owners: &["CommonTemplate", "Template"], meaning: DocumentedMeaning::Block("Template") },
+    DocumentedProperty { uuid: "2153da00-9515-40fd-b57e-39adf28c839f", owners: &["XDTOPackage"], meaning: DocumentedMeaning::Block("Package") },
+];
+
 const STATE_EXTENDED: u8 = 3;
 
 /// A listed property the extension does not control (a real extension: a catalog listing
@@ -111,10 +163,11 @@ fn controls(adoption: &Adoption, property: &str) -> bool {
         .is_some_and(|state| state != STATE_NOT_CONTROLLED)
 }
 
-fn known(uuid: &str) -> bool {
+fn known(kind: &str, uuid: &str) -> bool {
     uuid == EXTENDED_OBJECT
         || ELEMENTS.iter().any(|(id, _)| *id == uuid)
         || STATES.iter().any(|(id, _)| *id == uuid)
+        || DOCUMENTED_PROPERTIES.iter().any(|property| property.uuid == uuid && property.owners.contains(&kind))
 }
 
 /// A document's `<RegisterRecords>` is printed whether the extension controls
@@ -150,9 +203,16 @@ fn members<'a>(block: &'a str, prefix: &str) -> Vec<(&'a str, &'a str)> {
     out
 }
 
-fn property_states(adoption: &Adoption, indent: &str) -> String {
+fn property_states(adoption: &Adoption, kind: &str, indent: &str) -> String {
     let mut out = String::new();
-    for &(uuid, name) in STATES {
+    let additional = DOCUMENTED_PROPERTIES.iter().filter_map(|property| {
+        if !property.owners.contains(&kind) { return None; }
+        match property.meaning {
+            DocumentedMeaning::Block(name) => Some((property.uuid, name)),
+            DocumentedMeaning::Property(_) => None,
+        }
+    });
+    for (uuid, name) in STATES.iter().copied().chain(additional) {
         if adoption.state(uuid) == Some(STATE_EXTENDED) {
             out.push_str(&format!(
                 "{indent}\t\t<xr:PropertyState>\r\n{indent}\t\t\t<xr:Property>{name}</xr:Property>\r\n\
@@ -173,10 +233,15 @@ fn property_states(adoption: &Adoption, indent: &str) -> String {
 const WIDENED_TYPE: &str = "b1053250-abe6-11d4-9434-004095e12fc7";
 
 fn widens_type(adoption: &Adoption) -> bool {
+    widened_type_state(adoption).is_some()
+}
+
+fn widened_type_state(adoption: &Adoption) -> Option<u8> {
     adoption
         .widened
         .iter()
-        .any(|(property, state, _)| property == WIDENED_TYPE && *state != STATE_NOT_CONTROLLED)
+        .find(|(property, state, _)| property == WIDENED_TYPE && *state != STATE_NOT_CONTROLLED)
+        .map(|(_, state, _)| *state)
 }
 
 /// The type an adopted element with a widened type checks, rendered at the
@@ -264,7 +329,7 @@ fn rewrite_element(
         adoption
             .properties
             .iter()
-            .filter(|(uuid, state)| *state != STATE_NOT_CONTROLLED && !known(uuid))
+            .filter(|(uuid, state)| *state != STATE_NOT_CONTROLLED && !known(kind, uuid))
             .map(|(uuid, _)| uuid.clone())
             .collect(),
     );
@@ -299,11 +364,18 @@ fn rewrite_element(
             }
         }
     } else {
-        let controlled = ELEMENTS
+        let mut controlled = ELEMENTS
             .iter()
             .filter(|(uuid, _)| controls(adoption, uuid))
             .map(|(_, name)| *name)
             .collect::<Vec<_>>();
+        controlled.extend(DOCUMENTED_PROPERTIES.iter().filter_map(|property| {
+            if !property.owners.contains(&kind) || !controls(adoption, property.uuid) { return None; }
+            match property.meaning {
+                DocumentedMeaning::Property(name) => Some(name),
+                DocumentedMeaning::Block(_) => None,
+            }
+        }));
         // A controlled synonym keeps its place between the name and the
         // comment (fixture `adopted/props_all`).
         if controlled.contains(&"Synonym")
@@ -320,18 +392,35 @@ fn rewrite_element(
             if *tag == "Synonym" {
                 continue;
             }
-            if !(controlled.contains(tag) || always.contains(tag)) {
+            // A widened type is declared by its own tail as well as by the
+            // ordinary controlled-property list. The latter may omit Type.
+            let widened_type = *tag == "Type" && widens_type(adoption);
+            if !(controlled.contains(tag) || always.contains(tag) || widened_type) {
                 continue;
             }
-            if *tag == "Type" && widens_type(adoption) {
+            if widened_type {
                 let uuid = xml[xml.find(" uuid=\"").context("no uuid")? + 7..]
                     .split('"')
                     .next()
                     .unwrap_or_default();
+                // The ordinary controlled list's state takes precedence,
+                // matching mssql_dump/extension/project.rs: a controlled
+                // (2) type keeps its check value; an extended (3) type does
+                // not. The widened tail proves an added type, not a checked
+                // one: when the controlled list omits Type there is no
+                // positive evidence for CheckValue. Do not invent it from
+                // the independently stored widened-tail state.
+                let type_state = adoption.state(WIDENED_TYPE)
+                    .filter(|state| *state != STATE_NOT_CONTROLLED);
+                // Validate before every kind-specific omission: DefinedType
+                // has no check value, but must not hide an unknown state.
+                if type_state.is_some_and(|state| state != 2 && state != STATE_EXTENDED) {
+                    anyhow::bail!("unknown controlled Type state {:?}", type_state);
+                }
                 // A defined type prints no checked type, whatever its field
                 // holds (fixture `adopted/widened`: `{"S",10,1}`, the default
                 // an adopted defined type is created with).
-                let checked = if kind == "DefinedType" {
+                let checked = if kind == "DefinedType" || type_state.is_none() || type_state == Some(STATE_EXTENDED) {
                     String::new()
                 } else {
                     checked(uuid, &format!("{indent}\t\t\t\t"))?
@@ -350,7 +439,7 @@ fn rewrite_element(
 
     // The element's own InternalInfo precedes its Properties; a nested one
     // sits deeper and after them.
-    let states = property_states(adoption, indent);
+    let states = property_states(adoption, kind, indent);
     let properties_at = out.find(&open_tag).context("no <Properties>")?;
     let info_close = format!("{indent}\t</InternalInfo>");
     let info_empty = format!("{indent}\t<InternalInfo/>");
