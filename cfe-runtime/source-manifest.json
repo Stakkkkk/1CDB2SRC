@@ -1,21 +1,25 @@
 {
   "schema": "1cdb2src-cfe-source/v1",
-  "component": "Experimental standalone CFE metadata exporter",
-  "base_commit": "4e0ab02613799b5462e42fb859fedf52df0604c2",
+  "component": "Standalone CFE metadata and analysis-source exporters",
+  "base_commit": "5a6cab341737105d301023b1208de29a87dc689d",
   "upstream": "https://github.com/Untru/ibcmd-rs",
   "created_utc": "2026-12-03T17:38:40.201441+00:00",
   "files": {
+    "CFE-TO-SOURCE.ru.md": {
+      "bytes": 5615,
+      "sha256": "5d7f64db712509b574b99f66c18e85a562e72d91fd3b40a3476751c4029ecfa0"
+    },
     "CFE-TO-XML.ru.md": {
       "bytes": 14700,
       "sha256": "f49f4d24205ea7a402a7c9cd78f09eeed68b0818c0d80888c9f8975d7327068f"
     },
     "NOTICE.md": {
-      "bytes": 3729,
-      "sha256": "d585c37409a01a49ef7f7ad45cf43d32be6ff2e31d60289572f5925b346708fb"
+      "bytes": 4097,
+      "sha256": "ecee23c9980bcdc525ae7f01562ffc6412d50b24d99e032bf88f93967e4f6c09"
     },
     "README.md": {
-      "bytes": 31621,
-      "sha256": "542addd6e74b130618c45d3cf718281b2cafaf68415364977e853d6e3a79eec3"
+      "bytes": 28823,
+      "sha256": "2fd5a7a7531bcfdebf26d8918a28f86a8db8f732bafe084cc867301df472e289"
     },
     "cfe-runtime/Dockerfile": {
       "bytes": 371,
@@ -24,6 +28,10 @@
     "cfe-runtime/README.ru.md": {
       "bytes": 4860,
       "sha256": "37ea10386e630f4178754ffd7b0817168cc81671365f6e4c5d78d5a129d0f8c3"
+    },
+    "cfe_to_source.py": {
+      "bytes": 22086,
+      "sha256": "f43036916f88efd5e556052eb49034637c5b7f10afbe04f43b5ea69fdf54261f"
     },
     "cfe_to_xml.py": {
       "bytes": 38200,
@@ -101,6 +109,10 @@
       "bytes": 9480,
       "sha256": "a5d514dc78aff02f0bfe643c74d57db5c90ea45292de7708b3feb82173c45baf"
     },
+    "tests/test_cfe_to_source.py": {
+      "bytes": 12096,
+      "sha256": "eaa333b3d4244def1b1972b271124892cc4d357d748635e79b44785402a5a736"
+    },
     "tests/test_cfe_to_xml.py": {
       "bytes": 25362,
       "sha256": "238a126e282189e02b78c702c7a35e7839a18bb45f3c2b6f73462c28659b2856"
@@ -143,5 +155,14 @@
     "unresolved_defaults": "explicit flag, separately marked partial result, exit3",
     "old_cf_runtime_replaced": false
   },
-  "reproduce": "cfe-runtime/README.ru.md"
+  "reproduce": "cfe-runtime/README.ru.md",
+  "analysis_source": {
+    "entrypoint": "cfe_to_source.py",
+    "helper": "cfe_to_xml.py",
+    "receipt_schema": "1cdb2src-cfe-analysis-source/v1",
+    "engine_mode": "cf export",
+    "runtime_changed": false,
+    "callers_must_pin_entrypoint_and_helper": true
+  },
+  "last_updated_utc": "2026-12-03T18:12:10.927703+00:00"
 }

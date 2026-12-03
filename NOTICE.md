@@ -37,3 +37,8 @@ digest. Его архив, исходники и runtime проверяются 
 Исходники сборки — `converter`, рецепт — [cfe-runtime](cfe-runtime/README.ru.md).
 Манифесты старой поставки не подтверждают новую CFE-сборку; её отдельные
 исходники и runtime фиксируются в `cfe-runtime/source-manifest.json`.
+
+[`cfe_to_source.py`](CFE-TO-SOURCE.ru.md) использует тот же ibcmd-rs
+и штатную выгрузку `cf export` для статического анализа CFE. Скрипты
+`cfe_to_source.py` и `cfe_to_xml.py` поставляются вместе с атрибуцией
+и лицензиями из этого репозитория.
