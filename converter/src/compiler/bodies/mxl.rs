@@ -8,7 +8,7 @@ use ibcmd_core::profile::EffectiveProfile;
 
 use super::{BodyProfileError, SelectedBodyProfile};
 use crate::compiler::families::native::{
-    NativeError, exact_token, inflate, outline, outline_without_bom, required_list, required_token,
+    NativeError, exact_token, inflate, outline, outline_mxl_body, required_list, required_token,
 };
 use crate::module_blob::{
     MetadataSourceContext, SpreadsheetNumberFormatHint,
@@ -156,7 +156,7 @@ fn decode_plain(
     let native = if strict {
         outline(&plain[MOXCEL_HEADER.len()..], 4, 6)?
     } else {
-        outline_without_bom(&plain[body_start..], 4, 6)?
+        outline_mxl_body(&plain[body_start..], 4, 6)?
     };
     let Some(field_count) = native.len else {
         return Err(NativeError::Shape {

@@ -685,6 +685,7 @@ struct NativeParser<'a> {
     nodes: usize,
     max_nodes: usize,
     max_depth: usize,
+    allow_empty_mxl_blob: bool,
 }
 
 impl<'a> NativeParser<'a> {
@@ -695,6 +696,7 @@ impl<'a> NativeParser<'a> {
             nodes: 0,
             max_nodes: node_bound(input),
             max_depth: MAX_NATIVE_DEPTH,
+            allow_empty_mxl_blob: false,
         }
     }
 
@@ -847,6 +849,14 @@ impl<'a> NativeParser<'a> {
     fn line_wrapped_base64_token(&mut self) -> Result<NativeValue, NativeError> {
         let start = self.offset;
         self.offset += b"#base64:".len();
+        // A zero-byte MXL payload occupies its own braced member.
+        if self.allow_empty_mxl_blob
+            && start > 0
+            && self.input[start - 1] == b'{'
+            && self.input.get(self.offset) == Some(&b'}')
+        {
+            return Ok(token("#base64:"));
+        }
         let mut payload_len = 0usize;
         let mut padding_len = 0usize;
         while let Some(byte) = self.input.get(self.offset).copied() {
@@ -926,10 +936,8 @@ pub(crate) fn outline(
     parser.outline_document(head, tail)
 }
 
-/// [`parse_without_bom`]'s outline. The body is read in place: the parser
-/// never looks back at the BOM that version prepends, so only the node bound
-/// has to count it.
-pub(crate) fn outline_without_bom(
+/// Outline an older MOXCEL body without copying or prepending a BOM.
+pub(crate) fn outline_mxl_body(
     input: &[u8],
     head: usize,
     tail: usize,
@@ -950,6 +958,7 @@ pub(crate) fn outline_without_bom(
     }
     let mut parser = NativeParser::new(input);
     parser.max_nodes = total.saturating_add(1);
+    parser.allow_empty_mxl_blob = true;
     parser.outline_document(head, tail)
 }
 
@@ -1058,6 +1067,7 @@ impl NativeParser<'_> {
                     let mut again = NativeParser::new(self.input);
                     again.offset = start;
                     again.max_nodes = usize::MAX;
+                    again.allow_empty_mxl_blob = self.allow_empty_mxl_blob;
                     again.value(1)?
                 }
             };

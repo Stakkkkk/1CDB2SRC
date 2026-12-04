@@ -14156,11 +14156,15 @@ pub(super) fn push_moxel_picture_xml(xml: &mut String, picture: &MoxelPicture) {
         None => transparency,
     };
     if let Some(payload) = &picture.payload {
-        _ = write!(
-            xml,
-            "\t\t<picture{transparency}>{}</picture>\r\n",
-            XmlText(payload)
-        );
+        if payload.is_empty() {
+            _ = write!(xml, "\t\t<picture{transparency}/>\r\n");
+        } else {
+            _ = write!(
+                xml,
+                "\t\t<picture{transparency}>{}</picture>\r\n",
+                XmlText(payload)
+            );
+        }
     } else if let Some(ref_name) = &picture.ref_name {
         _ = write!(
             xml,

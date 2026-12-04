@@ -41049,6 +41049,47 @@ fn exchange_plan_content_drops_unresolved_metadata_id() {
     assert!(items.is_empty());
 }
 
+#[test]
+fn exchange_plan_content_omits_state_zero_only_from_extension_properties() {
+    let unchanged_id = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+    let modified_id = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+    let unlisted_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    let refs = BTreeMap::from([
+        (unchanged_id.to_string(), "Catalog.Customers".to_string()),
+        (modified_id.to_string(), "Document.Invoice".to_string()),
+    ]);
+    let content = deflate_for_test(
+        format!(
+            "{{2,2,{unchanged_id},0,{modified_id},1,3,{unlisted_id},0,{modified_id},2,{unchanged_id},0}}"
+        )
+        .as_bytes(),
+    );
+    let items =
+        parse_exchange_plan_content_blob(&content, &refs, &BTreeMap::new(), &BTreeMap::new())
+            .unwrap();
+    let extension =
+        parse_exchange_plan_content_extension(&content, &refs, &BTreeMap::new()).unwrap();
+    let xml = format_exchange_plan_content_xml_with_extension(&items, &extension);
+    let (body, changes) = xml.split_once("<ExtensionProperty>").unwrap();
+
+    assert!(body.contains("<Metadata>Catalog.Customers</Metadata>"));
+    assert!(body.contains("<Metadata>Document.Invoice</Metadata>"));
+    assert_eq!(extension, vec![("Document.Invoice".to_owned(), "Modify")]);
+    assert!(!changes.contains("Catalog.Customers"));
+    assert!(changes.contains("<State>Modify</State>"));
+}
+
+#[test]
+fn exchange_plan_content_still_rejects_unknown_extension_state() {
+    let id = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+    let content = deflate_for_test(format!("{{2,0,1,{id},9}}").as_bytes());
+    let error =
+        parse_exchange_plan_content_extension(&content, &BTreeMap::new(), &BTreeMap::new())
+            .unwrap_err();
+
+    assert!(error.to_string().contains("extension state 9"));
+}
+
 /// Evidence: exchange plans stored by an older platform (1C:Документооборот
 /// r6 and DO, 21 plans) keep their content as marker `1`, the same
 /// `<count>,(<id>,<auto record>)*` run without the trailing member; re-saved

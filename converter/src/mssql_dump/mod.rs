@@ -8642,9 +8642,9 @@ fn exchange_plan_auto_record_xml(value: &str) -> &'static str {
 }
 
 /// An extension's adopted exchange plan lists, after its own content, the
-/// objects of the extension it changes: `N,(metadata id,state)×N`, in stored
-/// order, printed as `<ExtensionProperty>` (state 2 `Modify`; fixture
-/// `adopted/exchange_plan`). Nothing after the content: none.
+/// objects of the extension it tracks: `N,(metadata id,state)×N`. Designer
+/// omits state 0 from `<ExtensionProperty>` and prints state 2 as `Modify`.
+/// This list does not change the preceding content items.
 fn parse_exchange_plan_content_extension(
     bytes: &[u8],
     object_refs: &BTreeMap<String, String>,
@@ -8697,6 +8697,7 @@ fn parse_exchange_plan_content_extension(
     for pair in pairs {
         let id = parse_uuid_field(pair[0].trim()).context("ExchangePlanContent extension id")?;
         let state = match pair[1].trim() {
+            "0" => continue,
             "2" => "Modify",
             // Seen only in a real extension's own plan (beside a `2`), which
             // prints no list: nothing is printed then.

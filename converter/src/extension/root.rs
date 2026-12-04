@@ -6,6 +6,7 @@
 //! 3 ScriptVariant, 4 DetailedInformation, 5 BriefInformation, 6 Copyright,
 //! 7 VendorInformationAddress, 8 ConfigurationInformationAddress, 10 the
 //! default language, 14 Vendor, 15 Version, 21 DefaultRunMode, 33 UsePurposes,
+//! 30 DefaultReportForm, 32 DefaultReportSettingsForm, 35 DefaultDynamicListSettingsForm,
 //! 38 InterfaceCompatibilityMode, 39 DefaultRoles, 42 NamePrefix,
 //! 43 ConfigurationExtensionCompatibilityMode, 44 ConfigurationExtensionPurpose,
 //! 49 KeepMappingToExtendedConfigurationObjectsByIDs.
@@ -25,6 +26,15 @@ const INTERFACE_COMPATIBILITY_MODE: &str = "cbd1f1ed-72d3-4da3-bd02-c643d9595b7d
 /// Fixtures `adopted/props_*` (both, then each alone).
 const MODALITY_USE_MODE: &str = "3a5cca5c-0675-43df-80ca-2cf5163335f2";
 const COMPATIBILITY_MODE: &str = "161bc4c0-4cc0-4382-a045-f58f25e24783";
+
+/// Controlled references to common forms, in Designer's property order.
+/// The tuple slots were checked against the corresponding Designer XML
+/// references of an extension with all three form properties controlled.
+const COMMON_FORM_PROPERTIES: [(&str, &str, usize); 3] = [
+    ("3858755b-07b8-4c0b-a7b1-b013192a5863", "DefaultReportForm", 30),
+    ("a78774fa-ae3b-4450-a0d1-22d5654af1bb", "DefaultReportSettingsForm", 32),
+    ("f71e5124-a281-4192-bc51-3be41a230a11", "DefaultDynamicListSettingsForm", 35),
+];
 
 /// Root modules and command interfaces an extension extends, in the order
 /// the platform writes their `<xr:PropertyState>`.
@@ -307,6 +317,20 @@ fn properties(
         localized(&mut out, "Caption", caption)?;
         localized(&mut out, "ShortCaption", short_caption)?;
     }
+    for (id, property, index) in COMMON_FORM_PROPERTIES {
+        if !controlled(id) {
+            continue;
+        }
+        let uuid = tuple[index];
+        let reference = if uuid == adoption::NIL_UUID {
+            String::new()
+        } else {
+            let name = name_of(uuid)
+                .ok_or_else(|| anyhow!("{property}: no common form `{uuid}`"))?;
+            format!("CommonForm.{name}")
+        };
+        simple(&mut out, property, &reference);
+    }
     if controlled(DEFAULT_LANGUAGE) {
         let language = name_of(tuple[10])
             .ok_or_else(|| anyhow!("DefaultLanguage: no language `{}`", tuple[10]))?;
@@ -383,7 +407,10 @@ fn check_known(adoption: &Adoption) -> Result<()> {
         COMPATIBILITY_MODE,
     ];
     for (uuid, _) in &adoption.properties {
-        if !known.contains(&uuid.as_str()) && !EXTENDED.iter().any(|(id, _)| id == uuid) {
+        if !known.contains(&uuid.as_str())
+            && !EXTENDED.iter().any(|(id, _)| id == uuid)
+            && !COMMON_FORM_PROPERTIES.iter().any(|(id, _, _)| id == uuid)
+        {
             bail!("the root controls property `{uuid}`, which is not known");
         }
     }
@@ -510,6 +537,59 @@ mod tests {
         localized(&mut xml, "BriefInformation", "{1,\"\",\"Кратко\"}").unwrap();
         assert!(xml.contains("\t\t\t\t\t<v8:lang/>\r\n"), "{xml}");
         assert!(!xml.contains("<v8:lang></v8:lang>"), "{xml}");
+    }
+
+    #[test]
+    fn renders_controlled_common_form_references_in_designer_order() {
+        let mut tuple = ["0"; OLDEST_MEMBERS];
+        tuple[4..=8].fill("{0}");
+        tuple[14] = "\"\"";
+        tuple[15] = "\"\"";
+        tuple[30] = "11111111-1111-4111-8111-111111111111";
+        tuple[32] = "22222222-2222-4222-8222-222222222222";
+        tuple[35] = "66666666-6666-4666-8666-666666666666";
+        tuple[42] = "\"Test_\"";
+        tuple[43] = "80318";
+        let xml = "\t\t\t<Name>Neutral</Name>\r\n\t\t\t<Comment/>\r\n";
+        let name_of = |uuid: &str| {
+            let name = match uuid {
+                "11111111-1111-4111-8111-111111111111" => "Report",
+                "22222222-2222-4222-8222-222222222222" => "ReportSettings",
+                "66666666-6666-4666-8666-666666666666" => "Settings&Form",
+                _ => return None,
+            };
+            Some(name.to_owned())
+        };
+        let mut adoption = Adoption {
+            adopted: true,
+            properties: COMMON_FORM_PROPERTIES
+                .iter()
+                .map(|(id, _, _)| ((*id).to_owned(), STATE_EXTENDED))
+                .collect(),
+            ..Adoption::default()
+        };
+        check_known(&adoption).unwrap();
+        let properties_xml = properties(xml, &tuple, &adoption, &name_of, None).unwrap();
+        assert!(properties_xml.contains(concat!(
+            "\t\t\t<DefaultReportForm>CommonForm.Report</DefaultReportForm>\r\n",
+            "\t\t\t<DefaultReportSettingsForm>CommonForm.ReportSettings</DefaultReportSettingsForm>\r\n",
+            "\t\t\t<DefaultDynamicListSettingsForm>CommonForm.Settings&amp;Form</DefaultDynamicListSettingsForm>\r\n",
+        )));
+        assert!(property_states(&adoption).is_empty());
+        assert!(properties(xml, &tuple, &adoption, &|_| None, None).is_err());
+        let mut implicit = tuple;
+        implicit[35] = adoption::NIL_UUID;
+        assert!(properties(xml, &implicit, &adoption, &name_of, None)
+            .unwrap()
+            .contains("<DefaultDynamicListSettingsForm/>"));
+        adoption.properties[2].1 = 0;
+        assert!(!properties(xml, &tuple, &adoption, &name_of, None)
+            .unwrap()
+            .contains("<DefaultDynamicListSettingsForm"));
+        adoption
+            .properties
+            .push(("33333333-3333-4333-8333-333333333333".to_owned(), STATE_EXTENDED));
+        assert!(check_known(&adoption).is_err());
     }
 
     #[test]
