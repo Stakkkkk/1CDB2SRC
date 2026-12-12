@@ -25,6 +25,11 @@ checked, fact, guid, ordinary = helpers.checked, helpers.fact, helpers.guid, hel
 require, save, relative_name = helpers.require, helpers.save, helpers.relative_name
 publish_completion, rename_noreplace = helpers.publish_completion, helpers.rename_noreplace
 
+class NoSourcesError(ExportError):
+    """Validated, complete extension with no usable BSL modules."""
+    code = 'no_sources'
+
+
 SCHEMA = '1cdb2src-cfe-analysis-source/v1'
 SERVICE_MESSAGE = 'no legacy family decoder recognized this storage entry'
 SERVICE_ROWS = {'configinfo', 'version', 'versions'}
@@ -193,9 +198,8 @@ def inventory(tree, outputs, dialect, expected_count):
                 bsl += 1
                 nonempty_bsl += bool(payload.decode('utf-8-sig').strip())
     require(len(files) == expected_count and outputs.keys() <= files.keys(), 'Набор файлов не сходится с отчётом конвертера')
-    require(nonempty_bsl > 0, 'Не получено ни одного непустого файла BSL для анализа')
     config = verify_configuration(tree/'Configuration.xml', files['Configuration.xml'], outputs['Configuration.xml'], dialect)
-    return dict(sorted(files.items())), config, bsl
+    return dict(sorted(files.items())), config, bsl, nonempty_bsl
 
 
 def verify_published_tree(tree, expected):
@@ -281,10 +285,15 @@ def produce(args, docker_command=None):
         count, outputs, service, limitations = validate_export(json.loads(report_bytes), engine, dialect, result.returncode)
         require([item.name for item in native.iterdir()] == ['xml'], 'Посторонние файлы за пределами XML-дерева')
         tick = time.monotonic()
-        native_files, config, bsl = inventory(native/'xml', outputs, dialect, count)
+        native_files, config, bsl, nonempty_bsl = inventory(native/'xml', outputs, dialect, count)
         verify_dcs_omissions(native/'xml', native_files, outputs, limitations)
         if 'ConfigDumpInfo.xml' not in native_files:
             limitations.append({'kind':'missing_config_dump_info', 'message':'Конвертер не создал ConfigDumpInfo.xml.'})
+        if not nonempty_bsl:
+            require(not limitations and result.returncode == 0,
+                    'В неполной выгрузке нет доступных для анализа модулей BSL')
+            require(fact(source) == source_before, 'Входной CFE изменился во время выгрузки')
+            raise NoSourcesError('В проверенном расширении нет непустых модулей BSL для анализа')
         require(not limitations or args.allow_partial,
                 'Есть непрочитанные записи или диагностические ограничения; используйте --allow-partial для анализа доступных исходников')
         timings['source_inventory'] = time.monotonic()-tick
@@ -310,6 +319,7 @@ def produce(args, docker_command=None):
         return receipt
     except Exception as error:
         save(root/'failure.json', {'schema':SCHEMA, 'status':'FAILED', 'completion_published':False,
+            **({'code':error.code} if isinstance(error, NoSourcesError) else {}),
             'error_type':type(error).__name__, 'reason':str(error) if isinstance(error, ExportError) else
             'Ошибка файловой системы или формата данных', 'seconds':time.monotonic()-start, 'timings_seconds':timings,
             'cleanup_confirmed':getattr(engine, 'cleanup_confirmed', False)})
@@ -339,6 +349,10 @@ def main(argv=None):
         command.error('--timeout должен быть положительным')
     try:
         receipt = produce(args)
+    except NoSourcesError as error:
+        print(json.dumps({'schema':SCHEMA, 'status':'FAILED', 'code':error.code, 'reason':str(error)},
+                         ensure_ascii=True), file=sys.stderr)
+        return 3
     except (ExportError, OSError, ValueError, expat.ExpatError, ET.ParseError) as error:
         reason = str(error) if isinstance(error, ExportError) else 'Ошибка файловой системы или формата данных'
         print(json.dumps({'schema':SCHEMA, 'status':'FAILED', 'reason':reason}, ensure_ascii=True), file=sys.stderr)

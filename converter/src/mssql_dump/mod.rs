@@ -35097,12 +35097,13 @@ fn parse_web_service_header(value: &str) -> Option<MetadataHeader> {
     // `WebServices` is one of the families the missing-root-cause map's
     // pre-`0575505` opaque-bucket table lists as still nonzero
     // (docs/evidence/uh-missing-root-cause-map-20260825.md).
-    let has_trailing_default = match fields.len() {
-        9 => true,
-        8 => false,
+    let (tag, has_trailing_default) = match fields.len() {
+        11 if fields[9].trim() == "0" && fields[10].trim() == "3" => ("4", true),
+        9 => ("3", true),
+        8 => ("2", false),
         _ => return None,
     };
-    if fields.first()?.trim() != (if has_trailing_default { "3" } else { "2" })
+    if fields.first()?.trim() != tag
         || fields.get(5)?.trim() != "0"
         || fields.get(6)?.trim() != "0"
         || !parse_uuid_field(fields.get(7)?.trim())

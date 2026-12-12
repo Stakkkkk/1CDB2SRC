@@ -36,8 +36,15 @@ impl Adoption {
 /// The adoption of the header list opening at `header[0]` (`{3,…}`).
 pub fn parse(header: &str) -> Option<Adoption> {
     let (fields, _) = brace::fields(header, 0)?;
+    // Revision 4 adds two header flags after the variable-length widening list.
+    // Only the observed neutral pair can reuse the revision 3 semantics.
+    let fields = if fields.first() == Some(&"4") {
+        fields.strip_suffix(&["0", "3"])?
+    } else {
+        fields.as_slice()
+    };
     let long = match fields.first() {
-        Some(&"3") => true,
+        Some(&"3") | Some(&"4") => true,
         Some(&"2") => false,
         _ => return None,
     };
@@ -94,7 +101,7 @@ pub fn header_of<'a>(text: &'a str, uuid: &str) -> Option<&'a str> {
     let marker = format!("{{1,0,{uuid}}}");
     let at = text.find(&marker)?;
     let before = text[..at].trim_end().strip_suffix(',')?.trim_end();
-    if !(before.ends_with("{3") || before.ends_with("{2")) {
+    if !(before.ends_with("{4") || before.ends_with("{3") || before.ends_with("{2")) {
         return None;
     }
     Some(&text[before.len() - 2..])

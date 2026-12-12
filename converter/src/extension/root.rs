@@ -421,6 +421,7 @@ fn check_known(adoption: &Adoption) -> Result<()> {
 /// the `{68,…}` members; 8.3.27.2214 reads an 8.5-saved extension from those
 /// (fixture `values_v85`).
 const ROOT_FIELDS_V85: usize = 77;
+const ROOT_FIELDS_V79: usize = 81;
 
 /// Members 64 and 65 of the 8.5 `{76,…}` tuple: the root's `Caption` and
 /// `ShortCaption`, which 8.5 writes after `Version` (fixtures
@@ -433,7 +434,7 @@ const NO_CAPTION: &str = "{0}";
 /// tuple older than 8.5's).
 fn root_captions(row: &str) -> Result<(&str, &str)> {
     let tuple = full_root_tuple(row)?;
-    if tuple.len() == ROOT_FIELDS_V85 {
+    if matches!(tuple.len(), ROOT_FIELDS_V85 | ROOT_FIELDS_V79) {
         Ok((tuple[CAPTION], tuple[SHORT_CAPTION]))
     } else {
         Ok((NO_CAPTION, NO_CAPTION))
@@ -462,7 +463,9 @@ fn root_tuple(row: &str) -> Result<Vec<&str>> {
     // tuple is a prefix of the 61 (ИР 7.77: `{66,…}` of 59). The writer reads
     // members up to OLDEST_MEMBERS - 1.
     match (version, tuple.len()) {
-        (68, ROOT_FIELDS) | (76, ROOT_FIELDS_V85) => tuple.truncate(ROOT_FIELDS),
+        (68, ROOT_FIELDS) | (76, ROOT_FIELDS_V85) | (79, ROOT_FIELDS_V79) => {
+            tuple.truncate(ROOT_FIELDS)
+        }
         (59..=67, len) if (OLDEST_MEMBERS..ROOT_FIELDS).contains(&len) => {}
         (_, len) => bail!("{{{version},…}} root tuple of {len} members"),
     }
@@ -489,10 +492,12 @@ pub fn rewrite(
         InfobaseConfigSourceVersion::V2_20 => None,
         _ => Some(root_captions(row)?),
     };
-    let header = tuple[1]
-        .find("{3,")
-        .and_then(|at| adoption::parse(&tuple[1][at..]))
-        .context("root header")?;
+    let (wrapper, _) = brace::fields(tuple[1], 0).context("root wrapper")?;
+    let header = match wrapper.as_slice() {
+        ["0", inner] => adoption::parse(inner),
+        _ => None,
+    }
+    .context("root header")?;
     if !header.adopted {
         bail!("the extension root is not adopted");
     }

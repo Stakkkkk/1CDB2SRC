@@ -107,6 +107,31 @@ class ExportForStaticAnalysisTests(unittest.TestCase):
         with patch.object(adapter, 'DockerEngine', StubEngine):
             return adapter.produce(args)
 
+    def test_no_sources_requires_complete_valid_extension(self):
+        def metadata_only(engine):
+            del engine.files[MODULE_PATH]
+            engine.entries = [entry for entry in engine.entries if entry['logical_name'] != MODULE_ROW]
+
+        with self.assertRaises(adapter.NoSourcesError):
+            self.export('only-metadata', metadata_only)
+        failure = json.loads((self.output/'failure.json').read_bytes())
+        self.assertEqual(failure['code'], 'no_sources')
+        self.assertFalse(failure['completion_published'])
+        self.assertFalse((self.output/'completion.json').exists())
+
+        def corrupt(engine):
+            metadata_only(engine)
+            engine.files['Configuration.xml'] = b'<wrong/>'
+
+        def partial(engine):
+            metadata_only(engine)
+            del engine.files['ConfigDumpInfo.xml']
+
+        for name, mutate in [('bad', corrupt), ('partial', partial)]:
+            with self.assertRaises(adapter.ExportError):
+                self.export(name, mutate, allow_partial=True)
+            self.assertNotIn('code', json.loads((self.output/'failure.json').read_bytes()))
+
     def test_content_origin_and_full_filtered_manifest(self):
         result = self.export('good')
         self.assertEqual(result['schema'], adapter.SCHEMA)

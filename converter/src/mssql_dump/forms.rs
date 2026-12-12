@@ -3,7 +3,30 @@ use super::*;
 pub(super) fn is_form_metadata_text(text: &str, uuid: &str) -> bool {
     matches!(parse_metadata_object_code(text), Some(0 | 1 | 4 | 13))
         && (contains_wrapped_metadata_object_code(text, 13, uuid)
-            || contains_wrapped_metadata_object_code(text, 14, uuid))
+            || contains_wrapped_metadata_object_code(text, 14, uuid)
+            || revision_15_form(text, uuid))
+}
+
+// The 8.5 common form carries the form descriptor in slot 1 of wrapper 4.
+// Neither a nested "15" nor an unrelated matching UUID identifies a form.
+fn revision_15_form(text: &str, uuid: &str) -> bool {
+    let Some(owner) = metadata_object_fields(text) else {
+        return false;
+    };
+    if owner.len() != 5 || owner[0].trim() != "4" {
+        return false;
+    }
+    let Some(fields) = split_1c_braced_fields(owner[1].trim(), 0) else {
+        return false;
+    };
+    if fields.len() != 7 || fields[0].trim() != "15" || !direct_form_application_purposes_are_valid(fields[4]) {
+        return false;
+    }
+    let Some(header) = split_1c_braced_fields(fields[1].trim(), 0) else {
+        return false;
+    };
+    header.first().is_some_and(|tag| tag.trim() == "4")
+        && header.get(1).is_some_and(|id| id.trim().eq_ignore_ascii_case(&format!("{{1,0,{uuid}}}")))
 }
 
 pub(super) fn owned_form_uuid_values_matching(
@@ -344,6 +367,10 @@ fn form_metadata_fields_and_extended_presentation_from_text<'a>(
     text: &'a str,
     uuid: &str,
 ) -> Option<(Vec<&'a str>, Option<&'a str>)> {
+    if revision_15_form(text, uuid) {
+        let owner = metadata_object_fields(text)?;
+        return Some((split_1c_braced_fields(owner[1].trim(), 0)?, None));
+    }
     form_metadata_fields_and_extended_presentation_in_block(
         text.trim_start_matches('\u{feff}'),
         uuid,

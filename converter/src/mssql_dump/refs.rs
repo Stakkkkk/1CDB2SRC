@@ -4003,6 +4003,46 @@ pub(super) fn extract_configuration_source_xml(
     let mut properties =
         parse_configuration_properties_from_text(text, object_refs, source_version)
             .unwrap_or_default();
+    // Revision 79 carries the same independent compatibility coordinates as 76.
+    // Decode only properties evidenced in its own section, without asserting
+    // that all the intervening fields still have the old default values.
+    let mut interface_79 = None;
+    if let Some(stored) = configuration_root_tuple_in_envelope(text)
+        && stored.first().is_some_and(|field| field.trim() == "79")
+    {
+        let mode = |field: &str| {
+            let packed = field.trim().parse::<u32>().ok()?;
+            matches!(packed / 100, 803 | 805)
+                .then(|| configuration_compatibility_mode_xml_under(field.trim(), packed))?
+        };
+        if stored.len() != 81 || parse_configuration_root_layout(text, uuid)?
+            .contained_objects.first()?.class_id.to_ascii_lowercase()
+                != crate::metadata_model::root::MODULE_GROUP_CLASS_ID
+        {
+            return None;
+        }
+        let (wrapper, _) = crate::external::brace::fields(stored[1].trim(), 0)?;
+        let ["0", inner] = wrapper.as_slice() else {
+            return None;
+        };
+        let adoption = crate::extension::adoption::parse(inner)?;
+        if !inner.starts_with("{4,")
+            || !split_1c_braced_fields(inner, 0)?.get(1)?.trim()
+                .eq_ignore_ascii_case(&format!("{{1,0,{header_uuid}}}"))
+        {
+            return None;
+        }
+        if !adoption.adopted {
+            properties.compatibility_mode = Some(mode(stored[26])?);
+            properties.configuration_extension_compatibility_mode = Some(mode(stored[43])?);
+            properties.version = parse_1c_quoted_string(stored[15].trim());
+            let pair = ibcmd_schema::configuration_root::V76InterfaceCompatibility::from_stored_codes(
+                stored[38].trim().parse().ok()?,
+                stored[62].trim().parse().ok()?,
+            )?;
+            interface_79 = Some(pair.xml_name());
+        }
+    }
     properties.use_purposes = parse_configuration_use_purposes(text, uuid).unwrap_or_default();
     let evidenced_property_fields = configuration_root_property_fields(text, uuid);
     if let Some(property_fields) = evidenced_property_fields.as_deref() {
@@ -4126,6 +4166,10 @@ pub(super) fn extract_configuration_source_xml(
         .then(|| parse_configuration_child_objects(text, uuid, &header_uuid))
         .unwrap_or_default();
     let mut xml = format_configuration_source_xml(&header, &properties, source_version);
+    if let Some(mode) = interface_79 {
+        let pos = xml.find("\t\t\t<CompatibilityMode>")?;
+        xml.insert_str(pos, &format!("\t\t\t<InterfaceCompatibilityMode>{mode}</InterfaceCompatibilityMode>\r\n"));
+    }
     if source_version == InfobaseConfigSourceVersion::V2_21 {
         match configuration_properties_8_5_1(text, object_refs) {
             Some(properties_8_5_1) => {

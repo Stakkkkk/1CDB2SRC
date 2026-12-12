@@ -10,7 +10,7 @@
 2. Проверьте новый бинарный файл нейтральным integration-набором:
 
 ```bash
-cargo test --release --offline --frozen --features experimental-native-projection --test cfe_metadata_only --test cfe_adopted_properties --test cfe_partial_defaults --target x86_64-unknown-linux-gnu
+cargo test --release --offline --frozen --features experimental-native-projection --test cfe_metadata_only --test cfe_adopted_properties --test cfe_partial_defaults --test cfe_revision79 --test cfe_mxl_compatibility --target x86_64-unknown-linux-gnu
 ```
 
 Нейтральные проверки правил неизвестных значений и XML-привязок выполняются
